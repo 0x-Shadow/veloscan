@@ -48,6 +48,8 @@ update it in the same commit as any code change.
       `--workers 10 --rounds 3` ≈ 4.4s, LLM brief = **242 tokens**; second
       run against the same memory file shows `scans=2` + recorded dead
       ends; two targets in parallel both finish in ~4.5s (not 2× serial)
+- [x] GitHub CI live and passing (fmt, clippy `-D warnings`, tests, release
+      build) — first green run 2026-12-26, 1m46s
 
 ## 🔨 In progress / next
 - [ ] HTTPS header fetch via rustls (S2) — today https yields TCP results
@@ -69,8 +71,6 @@ update it in the same commit as any code change.
       chain map picture, executive (hide-detail) view
 - [ ] **L1** Lab benchmark suite (Juice Shop/DVWA locally): bugs found,
       false alarms, seconds, cost — the scoreboard every release must beat
-- [ ] **CI workflow on GitHub**: `.github/workflows/ci.yml` exists locally;
-      push needs `gh auth refresh -h github.com -s workflow` (one-time)
 
 ## 🚫 Deliberately not built (yet, maybe never)
 
