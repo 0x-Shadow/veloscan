@@ -1,0 +1,10 @@
+/target
+*.log
+report*.json
+evidence/
+.env
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+.obsidian/

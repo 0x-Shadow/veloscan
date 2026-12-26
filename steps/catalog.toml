@@ -1,0 +1,67 @@
+# Veloscan planned-step catalogue (human-readable source).
+#
+# Rules for this file:
+# - Every step is pre-planned by a human. The AI picker may only choose
+#   a step ID from here and fill validated settings. Never raw commands.
+# - `risk = "safe"` means passive/read-only. Anything stronger needs
+#   explicit operator approval in the UI/CLI before it can run.
+# - External steps (from GitHub) must record source URL + license in
+#   `source` / `license` and pass the checklist in docs/STEP_LIBRARY.md.
+# - `implemented = false` steps are planned, not yet wired to Rust code.
+
+[[steps]]
+id = "recheck_security_headers"
+needs = ["missing_security_header"]
+time_s = 3
+risk = "safe"
+kind = "builtin"
+source = "veloscan"
+license = "MIT"
+implemented = true
+description = "Re-fetch headers after fixes and diff against the expected set."
+
+[[steps]]
+id = "review_open_ports"
+needs = ["open_port"]
+time_s = 5
+risk = "safe"
+kind = "builtin"
+source = "veloscan"
+license = "MIT"
+implemented = true
+description = "Map open ports to likely services; flag non-web ports for review."
+
+[[steps]]
+id = "test_cookie_flags"
+needs = ["cookie_missing_flags"]
+time_s = 3
+risk = "safe"
+kind = "builtin"
+source = "veloscan"
+license = "MIT"
+implemented = true
+description = "Verify cookie flags on every Set-Cookie response in scope."
+
+[[steps]]
+id = "check_tls_config"
+needs = ["https_pending"]
+time_s = 5
+risk = "safe"
+kind = "builtin"
+source = "veloscan"
+license = "MIT"
+implemented = false
+description = "TLS version/cipher/expiry checks via rustls (roadmap S2)."
+
+# Example only — not wired, kept as the template for imported steps:
+#
+# [[steps]]
+# id = "example_external_check"
+# needs = ["version_disclosure"]
+# time_s = 10
+# risk = "safe"
+# kind = "external-cli"
+# source = "https://github.com/example/example-tool"
+# license = "MIT"
+# implemented = false
+# description = "Template rows must be audited before enabling (docs/STEP_LIBRARY.md)."
