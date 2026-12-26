@@ -9,27 +9,34 @@ from the plan. The AI never writes commands and never touches the network.
 
 ```mermaid
 flowchart LR
-    U["Operator<br/>target + scope confirm"] --> S["scan/<br/>parallel checks<br/>no AI"]
-    S --> C["chain/<br/>rules connect findings"]
-    C --> P["ai/<br/>picker: rules today, LLM later"]
-    P -->|"step id only"| R["runner/<br/>catalogue-guarded"]
+    U["Operator<br/>target + scope confirm"] --> O["orchestrator/<br/>planner loop, bounded parallelism"]
+    O --> S["scan/<br/>parallel checks + adapters<br/>no AI"]
+    S --> M["memory/<br/>SQLite: findings, graph,<br/>chains, dead ends"]
+    M --> C["chain/<br/>rules connect findings"]
+    C --> B["ai/brief<br/>compact coded summary<br/>~hundreds of tokens"]
+    B --> P["ai/<br/>picker: rules or LLM<br/>step IDs only"]
+    P -->|"step id only"| R["runner/<br/>parallel workers<br/>catalogue-guarded"]
     R --> S
-    C --> OUT["report/<br/>text + JSON, evidence attached"]
+    C --> OUT["report/<br/>text + JSON + brief,<br/>evidence attached"]
     R --> OUT
+    M --> OUT
 ```
 
 ## Layers and folders
 
 | Folder | Responsibility | May depend on |
 |---|---|---|
-| `src/scan/` | `tcp.rs` parallel connect checks; `http.rs` plain-HTTP header fetch; `checks.rs` headers → findings (pure) | std, `url`, `model` |
-| `src/model.rs` | `Finding`, `Chain`, `ScanReport` — plain data contracts | `serde` |
+| `src/scan/` | `tcp.rs` parallel connect checks; `http.rs` header fetch (std HTTP, rustls HTTPS); `checks.rs` headers → findings (pure); `adapters.rs` pinned external tools (httpx/nuclei JSON, hard timeouts) | std, `url`, `model`, `reqwest` (HTTPS only) |
+| `src/memory/` | SQLite store (`rusqlite`, WAL + busy timeout): findings (deduped by fingerprint), graph nodes/edges, chains, step runs, dead ends, cross-scan summaries | `model` |
+| `src/model.rs` | `Finding`, `Chain`, `ScanReport` (incl. `scan_id`, embedded compact brief + token estimate) — plain data contracts | `serde` |
 | `src/chain/` | `rules.rs`: combinations of findings → risk chains + conclusions | `model` |
-| `src/steps/` | `PlannedStep` catalogue in code; `steps/catalog.toml` is the human source | — |
-| `src/ai/` | `NextStepPicker` trait + `RulePicker`. Future `LlmPicker` implements the same trait | `model`, `steps` |
-| `src/runner/` | Resolves a step ID against the catalogue; refuses unknown IDs. Execution wiring is roadmap R1 | `steps`, `model` |
-| `src/report/` | Text summary + JSON (`ScanReport` serialises directly) | `model` |
-| `src/cli.rs`, `src/config.rs`, `src/main.rs` | Argument parsing, defaults, wiring, authorisation gate | all |
+| `src/steps/` | `PlannedStep` catalogue in code (builtin + external-cli, source/license recorded); `steps/catalog.toml` is the human source | — |
+| `src/ai/` | `brief.rs` renders the token-light coded brief (counts first, top findings, truncated evidence, menu, hard cap). `NextStepPicker` trait; `RulePicker` and `LlmPicker` (OpenAI-compatible HTTP, validated IDs only, rule fallback) | `model`, `steps`, `memory` (summary type), `reqwest` |
+| `src/runner/` | Executes one catalogue step: fixed Rust functions (headers/ports/cookies/TLS) or fixed adapters; refuses unknown IDs; external tools only with `--external`, one at a time | `steps`, `model`, `scan`, `config` |
+| `src/orchestrator/` | Planner loop: initial scan → record memory → rounds of brief→pick→parallel workers→merge→re-chain (bounded by `--rounds`); multi-target runs chunked by `--workers` | all of the above |
+| `src/report/` | Text summary + JSON (`ScanReport` serialises directly, brief included) | `model` |
+| `deploy/` | `Dockerfile.worker` (non-root runtime) + `docker-compose.lab.yml` (internal lab network, read-only, cap-dropped, CPU/RAM-limited) | — |
+| `src/cli.rs`, `src/config.rs`, `src/main.rs` | Argument parsing (`--workers`, `--rounds`, `--memory`, `--external`, `--llm-*`), defaults, wiring, authorisation gate | all |
 
 Dependency rule: **lower layers never call higher ones.** `scan` does not
 know chains exist; `ai` does not know HTTP exists. `main.rs` wires them.
@@ -55,11 +62,30 @@ down, the rule picker still works: the scan never depends on AI uptime.
 
 ## Speed model
 
-- Parallelism: scoped threads (v0.1); Tokio async when checks grow (S2).
-- Per-request timeout: 3s default; hard overall budget per scan.
+- Parallelism everywhere, bounded by `--workers`: port probes, step
+  workers, and whole targets all run in scoped-thread chunks. Builtin
+  steps are a few MB each — **10 workers fit in 4 GB RAM**; external
+  tool processes (hundreds of MB each) run **one at a time**, only with
+  `--external`, under a hard kill-timeout.
+- Per-request timeout: 3s default; external tools: 20s hard cap.
+- LLM cost is capped by construction: the model only receives the
+  compact brief (coded counts, top findings, truncated evidence,
+  hard 2400-char cap ≈ hundreds of tokens), never raw tool output.
 - The network decides wall-clock; Rust removes *our* overhead
-  (startup ~ms, tiny memory, one static binary).
+  (startup ~ms, tiny memory, one binary).
 - Target: lab <30s, external authorised site <60s, p50. Measured, not claimed.
+
+## Docker isolation (deploy/)
+
+`deploy/docker-compose.lab.yml` runs the worker binary (non-root,
+read-only rootfs, `cap_drop: ALL`, `no-new-privileges`, CPU/RAM limits,
+tmpfs scratch) and a disposable lab target on an **internal-only**
+network — no internet egress, no LAN reachability, the target’s only
+host door is a loopback-bound port for the operator. Memory lives in a
+named volume (`/data/veloscan.db`). This is containment for lab work;
+running untrusted third-party tool code at scale should move workers
+into VMs (see ROADMAP). The worker container holds no DB credentials
+beyond its own volume and receives only the target URL as settings.
 
 ## Guardrails built into the design
 

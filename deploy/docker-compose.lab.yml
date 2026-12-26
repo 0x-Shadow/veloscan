@@ -1,0 +1,50 @@
+# Isolated lab stack: Veloscan worker + a disposable target on a private
+# network. Nothing here can reach your LAN or the internet from labnet
+# (`internal: true`); the only host door is the target published on
+# loopback for the operator to browse.
+#
+#   docker compose -f deploy/docker-compose.lab.yml up --build
+#   docker compose -f deploy/docker-compose.lab.yml logs worker
+#   docker compose -f deploy/docker-compose.lab.yml down -v   # wipe lab + memory volume
+name: veloscan-lab
+
+services:
+  target:
+    image: python:3-alpine
+    working_dir: /srv
+    # Serves an empty dir: every security header missing = perfect first lab.
+    command: ["python", "-m", "http.server", "8000", "--directory", "/srv"]
+    networks: [labnet]
+    expose: ["8000"]
+    ports:
+      - "127.0.0.1:18000:8000"
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 256m
+    cpus: "0.5"
+
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.worker
+    depends_on: [target]
+    networks: [labnet]
+    volumes:
+      - veloscan-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: "1.0"
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    # 10 builtin workers fit easily in these limits on a 4 GB machine.
+    command: ["scan", "http://target:8000", "--i-am-authorised", "--workers", "10", "--rounds", "3", "--memory", "/data/veloscan.db"]
+
+networks:
+  labnet:
+    internal: true
+
+volumes:
+  veloscan-data:

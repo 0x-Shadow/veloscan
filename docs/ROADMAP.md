@@ -6,8 +6,9 @@ pretty UI last. Each phase ships something demoable on its own.
 ## Phase S — Scan engine (fast, no AI)
 
 - **S1 ✅** CLI skeleton, TCP ports, HTTP headers, JSON report (v0.1.0)
-- **S2** HTTPS via rustls; move checks to Tokio with a semaphore; per-host
-  deadline; `elapsed_ms` p50 tracked in README benchmarks
+- **S2 ✅ (core)** HTTPS via rustls (headers evaluated, no redirects);
+  parallelism via bounded scoped threads. Still open: Tokio async I/O,
+  per-host deadline accounting, `elapsed_ms` p50 tracking in benchmarks
 - **S3** Runtime catalogue: parse `steps/catalog.toml`, validate every row
   (unique IDs, known kinds, risk level), fail loud on bad rows
 - **S4** Scope: explicit multi-host allow-list; every step re-checks its
@@ -16,22 +17,26 @@ pretty UI last. Each phase ships something demoable on its own.
 ## Phase C — Chains (the product brain)
 
 - **C1 ✅** Two hand rules (hardening gaps, session-cookie path)
-- **C2** Finding graph: assets/endpoints as nodes, implies/connects as
-  edges; pathfinding ranks chains by severity × confidence; top-3 chains
-  only, each with a one-sentence conclusion
+- **C2 🔨 (storage done, search open)** Finding graph persisted in memory
+  (nodes/edges per scan, `src/memory/`); pathfinding that ranks chains by
+  severity × confidence still to build; top-3 chains only, each with a
+  one-sentence conclusion
 
 ## Phase R — Runner (planned steps actually execute)
 
-- **R1** Each catalogue ID wired to one fixed Rust function; settings are
-  validated structs, never strings from the picker
+- **R1 ✅** Each builtin catalogue ID wired to one fixed Rust function and
+  executed in parallel by the orchestrator; external-tool steps wired to
+  fixed adapters (httpx/nuclei) behind `--external`. Settings still come
+  only from the parsed target URL, never from picker text
 - **R2** Approval gate: `risk != safe` steps require operator confirmation
   (CLI prompt first, UI toggle later); decisions logged in the report
 
 ## Phase A — AI picker (still menu-only)
 
-- **A1** `LlmPicker` behind `NextStepPicker`: sends the compact finding/
-  chain summary, accepts back `{step_id, settings}` validated against the
-  catalogue + scope; any failure falls back to `RulePicker`
+- **A1 ✅** `LlmPicker` behind `NextStepPicker`: sends only the compact
+  brief (hard token cap), accepts back step IDs validated against the
+  catalogue; any failure falls back to `RulePicker`. Per-step settings
+  from the model are a later, separately-validated addition
 - **A2** Conclusion writer: explains finished chains in plain English.
   Read-only — it cannot create findings or steps
 - **A3 (optional, later)** Local-model profiles (Ollama) for privacy mode

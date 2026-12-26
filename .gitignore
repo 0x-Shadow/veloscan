@@ -1,4 +1,5 @@
 /target
+/data/
 *.log
 report*.json
 evidence/

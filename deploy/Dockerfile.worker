@@ -1,0 +1,18 @@
+# Veloscan worker image: one static-ish binary, non-root, tiny surface.
+# Build context is the repo root (see docker-compose.lab.yml).
+FROM rust:1-bookworm AS builder
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+# Tests/docs/notes are not needed to build the binary.
+RUN cargo build --release --locked && strip target/release/veloscan
+
+FROM debian:bookworm-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd -m -u 10001 veloscan
+COPY --from=builder /src/target/release/veloscan /usr/local/bin/veloscan
+USER veloscan
+ENTRYPOINT ["veloscan"]
+CMD ["scan", "http://target:8000", "--i-am-authorised", "--workers", "10", "--rounds", "3", "--memory", "/data/veloscan.db"]

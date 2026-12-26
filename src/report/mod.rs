@@ -5,7 +5,14 @@ use crate::model::ScanReport;
 pub fn render_text(report: &ScanReport) -> String {
     let mut out = String::new();
     out.push_str(&format!("Veloscan — {}\n", report.target));
-    out.push_str(&format!("  elapsed: {} ms\n", report.elapsed_ms));
+    out.push_str(&format!(
+        "  scan_id: {}  elapsed: {} ms\n",
+        report.scan_id, report.elapsed_ms
+    ));
+    out.push_str(&format!(
+        "  llm brief: {} tokens (compact; full JSON with --json)\n",
+        report.llm_brief_tokens
+    ));
     out.push_str(&format!(
         "  open ports: {}\n",
         if report.open_ports.is_empty() {

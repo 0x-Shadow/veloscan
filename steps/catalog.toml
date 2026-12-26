@@ -50,8 +50,30 @@ risk = "safe"
 kind = "builtin"
 source = "veloscan"
 license = "MIT"
-implemented = false
-description = "TLS version/cipher/expiry checks via rustls (roadmap S2)."
+implemented = true
+description = "HTTPS reachability + header evaluation over a real TLS connection (rustls)."
+
+[[steps]]
+id = "external_httpx"
+needs = ["open_port"]
+time_s = 8
+risk = "safe"
+kind = "external-cli"
+source = "https://github.com/projectdiscovery/httpx"
+license = "MIT"
+implemented = true
+description = "Optional (--external): HTTP probe + tech detection via the httpx binary, JSON parsed."
+
+[[steps]]
+id = "external_nuclei"
+needs = ["open_port"]
+time_s = 20
+risk = "safe"
+kind = "external-cli"
+source = "https://github.com/projectdiscovery/nuclei"
+license = "MIT"
+implemented = true
+description = "Optional (--external): template checks via the nuclei binary, JSONL parsed, hard timeout."
 
 # Example only — not wired, kept as the template for imported steps:
 #

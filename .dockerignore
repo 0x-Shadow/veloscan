@@ -1,0 +1,7 @@
+target
+.git
+data
+report*.json
+.obsidian
+notes/.obsidian
+*.log

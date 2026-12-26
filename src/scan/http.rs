@@ -1,8 +1,6 @@
-//! Minimal plain-HTTP header fetch (std only, v0.1 scope).
-//!
-//! HTTPS needs a TLS stack (rustls) — that is roadmap step S2, see
-//! docs/ROADMAP.md. Until then an https target still gets TCP checks plus
-//! an explicit `https_pending` info finding, never silent guessing.
+//! Header fetch: plain HTTP via std (zero deps, instant), HTTPS via reqwest
+//! (rustls). Redirects are never followed — a redirect is itself a signal,
+//! and following it could leave the authorised scope.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -16,9 +14,13 @@ pub struct HttpInfo {
     pub headers: Vec<(String, String)>,
 }
 
-/// Fetch `GET /` over plain HTTP and parse the response headers.
-/// Returns `None` for non-http schemes or any connection failure.
+/// Fetch `GET /` headers. HTTP goes through std TCP (no client overhead);
+/// HTTPS goes through a rustls-backed reqwest client built per call —
+/// called rarely (once per step), so the tiny setup cost is irrelevant.
 pub fn fetch_headers(target: &Url, timeout: Duration) -> Option<HttpInfo> {
+    if target.scheme() == "https" {
+        return fetch_headers_https(target, timeout);
+    }
     if target.scheme() != "http" {
         return None;
     }
@@ -48,6 +50,28 @@ pub fn fetch_headers(target: &Url, timeout: Duration) -> Option<HttpInfo> {
         if let Some((name, value)) = line.split_once(':') {
             headers.push((name.trim().to_lowercase(), value.trim().to_string()));
         }
+    }
+    Some(HttpInfo {
+        status_line,
+        headers,
+    })
+}
+
+fn fetch_headers_https(target: &Url, timeout: Duration) -> Option<HttpInfo> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(timeout)
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("Veloscan/0.1 (authorised lab scan)")
+        .build()
+        .ok()?;
+    let response = client.get(target.clone()).send().ok()?;
+    let status_line = response.status().to_string();
+    let mut headers = Vec::new();
+    for (name, value) in response.headers().iter() {
+        headers.push((
+            name.as_str().to_lowercase(),
+            value.to_str().unwrap_or_default().to_string(),
+        ));
     }
     Some(HttpInfo {
         status_line,
