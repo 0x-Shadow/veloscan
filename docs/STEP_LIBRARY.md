@@ -46,6 +46,9 @@ description = "One sentence a 17-year-old could repeat back."
 - [ ] `risk` honestly labelled; non-`safe` steps wired to approval (R2)
 - [ ] One unit test (pure logic) + one lab-target run noted in STATUS.md
 - [ ] Evidence output fits the `Finding` contract (kind/asset/severity/evidence)
+- [ ] Manifest fields set: `contract_version`, `step_version`, `timeout_ms`,
+      `max_output_bytes`; external binaries pinned by `binary_sha256` when
+      distributed (enforced at runtime when present)
 
 ## AI’s role with steps
 

@@ -1,9 +1,9 @@
 # Status — done, not done, pending
 
-Last updated: 2026-12-26 (v0.2.0). This page is the honest truth;
+Last updated: 2026-12-26 (v0.3.0). This page is the honest truth;
 update it in the same commit as any code change.
 
-## ✅ Done (v0.2.0; v0.1.0 items below it still stand)
+## ✅ Done (v0.3.0; earlier items below still stand)
 
 - [x] Separate repo `veloscan`, folder-per-responsibility layout
 - [x] CLI: `veloscan scan <url> --i-am-authorised [--json] [--out file] [--timeout N]`
@@ -50,6 +50,26 @@ update it in the same commit as any code change.
       ends; two targets in parallel both finish in ~4.5s (not 2× serial)
 - [x] GitHub CI live and passing (fmt, clippy `-D warnings`, tests, release
       build) — first green run 2026-12-26, 1m46s
+- [x] Evidence v2: findings carry provenance + status; fingerprints
+      normalised (volatile session/token values masked, stable across runs)
+- [x] Central ScopePolicy (`src/scope.rs`): every HTTP/TCP/adapter/runner
+      operation validated against operator-listed origins; no redirects
+- [x] Job lifecycle: each execution records job_id, attempt, started/
+      finished, output digest, error code (`StepRunRecord`)
+- [x] Runtime catalogue (S3): `steps/catalog.toml` parsed + validated
+      (unique IDs, kinds, risk, source+licence, contract/step versions,
+      timeout and output caps; optional binary SHA-256 pin enforced)
+- [x] Typed graph + pathfinding (C2 core): observed/inferred/hypothesis
+      edges with confidences; bounded DFS, confidence decay + length
+      penalty, top-3 evidence-linked chains merged into the conclusion
+- [x] Multi-provider LLM pickers: `openai` (compatible gateways incl.
+      vLLM/LM Studio), `ollama` (local Qwen/Hermes/…), `anthropic`;
+      keys only via environment variables; catalogue-validated IDs only
+- [x] L1 benchmark suite v1: `scripts/lab_server.py` (/good + /bad fixtures)
+      + `scripts/benchmark.py` (p50/p95, false-positive strict gate,
+      brief tokens, RSS where available); runs in CI on every push.
+      Local result: bad p50 4.41s (6 risk findings), good p50 4.21s (0)
+- [x] Landing page: `docs/index.html` (GitHub Pages source = docs/)
 
 ## 🔨 In progress / next
 - [ ] HTTPS header fetch via rustls (S2) — today https yields TCP results
@@ -57,11 +77,8 @@ update it in the same commit as any code change.
 
 ## ⏳ Pending (roadmap order)
 
-- [ ] **S3** Load `steps/catalog.toml` at runtime instead of the code mirror
-- [ ] **S4** Multi-host scope allow-list with per-step scope re-check
-      (today: authorisation flag + explicit target URLs only)
-- [ ] **C2** Graph chain search (pathfinding over the stored graph), scored
-      rules — today: two hand rules + stored graph edges
+- [ ] **S4-hardening** DNS-resolution pinning: re-check resolved IPs at dial
+      time (today: hostname/origin allow-list + no redirects)
 - [ ] **R2** Approval gate for any step above `risk = safe` (all current
       steps are `safe`; no non-safe step may be enabled before this)
 - [ ] **A2** AI-written plain-English conclusion from finished chains
@@ -69,8 +86,8 @@ update it in the same commit as any code change.
 - [ ] **Q1** Quiet mode: rate limit + jitter + stop-on-429 + honest UA toggle
 - [ ] **U1** Minimal web UI (Axum, embedded page): target form, live results,
       chain map picture, executive (hide-detail) view
-- [ ] **L1** Lab benchmark suite (Juice Shop/DVWA locally): bugs found,
-      false alarms, seconds, cost — the scoreboard every release must beat
+- [ ] **L1-extended** Juice Shop/DVWA fixtures + RSS tracking on Windows;
+      per-release comparison table in the repo
 
 ## 🚫 Deliberately not built (yet, maybe never)
 
@@ -84,9 +101,11 @@ update it in the same commit as any code change.
 - HTTPS headers work, but there is no certificate detail check yet
   (expiry/chain) — `check_tls_config` proves reachability + headers only
 - No crawl, subdomains, browser, or authenticated testing yet
-- Chain rules are two hand-written rules over a stored graph; no
-  pathfinding/search (C2) yet
-- Catalogue is still mirrored in code; TOML runtime loading is S3
+- Chain rules are two hand-written rules plus bounded graph pathfinding
+  over stored edges; scoring weights are initial estimates, not yet
+  tuned against a large lab corpus
+- Catalogue loads from TOML at runtime with embedded-mirror fallback;
+  per-step settings from an LLM are not accepted yet (step IDs only)
 - Docker lab isolates worker+target; a dedicated egress-proxy service
   for internet targets and VM workers are not built yet
 - LLM picker validates step IDs only; per-step settings from the model

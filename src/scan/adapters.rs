@@ -15,7 +15,42 @@ pub struct AdapterOutcome {
     pub findings: Vec<Finding>,
 }
 
-fn run_with_timeout(program: &str, args: &[&str], timeout: Duration) -> Result<String, String> {
+/// Locate an executable on PATH (with .exe on Windows) and optionally
+/// verify its SHA-256 against a manifest pin. Returns Err on mismatch.
+pub fn verify_binary(program: &str, expected_sha256: Option<&str>) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    let Some(expected) = expected_sha256 else {
+        return Ok(());
+    };
+    let paths_var = std::env::var_os("PATH").unwrap_or_default();
+    for dir in std::env::split_paths(&paths_var) {
+        for candidate in [dir.join(program), dir.join(format!("{program}.exe"))] {
+            if candidate.is_file() {
+                let bytes =
+                    std::fs::read(&candidate).map_err(|e| format!("cannot read {program}: {e}"))?;
+                let digest = Sha256::digest(&bytes);
+                let actual = digest
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<String>();
+                if actual.eq_ignore_ascii_case(expected.trim()) {
+                    return Ok(());
+                }
+                return Err(format!(
+                    "{program} sha256 mismatch (manifest pin not satisfied)"
+                ));
+            }
+        }
+    }
+    Err(format!("{program} not found on PATH"))
+}
+
+fn run_with_timeout(
+    program: &str,
+    args: &[&str],
+    timeout: Duration,
+    max_bytes: usize,
+) -> Result<String, String> {
     let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
@@ -26,10 +61,11 @@ fn run_with_timeout(program: &str, args: &[&str], timeout: Duration) -> Result<S
 
     // Reader thread drains stdout so a chatty tool cannot deadlock on a
     // full pipe while we poll the child for exit / timeout.
-    let mut stdout = child.stdout.take().expect("stdout piped");
+    let stdout = child.stdout.take().expect("stdout piped");
+    let cap = (max_bytes as u64).saturating_add(1);
     let reader = std::thread::spawn(move || {
         let mut buf = String::new();
-        let _ = stdout.read_to_string(&mut buf);
+        let _ = stdout.take(cap).read_to_string(&mut buf);
         buf
     });
 
@@ -59,7 +95,7 @@ fn truncate(text: &str, max: usize) -> String {
 }
 
 /// httpx (ProjectDiscovery): live HTTP probe + tech detection as JSON lines.
-pub fn run_httpx(target: &str, timeout: Duration) -> AdapterOutcome {
+pub fn run_httpx(target: &str, timeout: Duration, max_bytes: usize) -> AdapterOutcome {
     let args = [
         "-u",
         target,
@@ -71,7 +107,7 @@ pub fn run_httpx(target: &str, timeout: Duration) -> AdapterOutcome {
         "-timeout",
         "5",
     ];
-    match run_with_timeout("httpx", &args, timeout) {
+    match run_with_timeout("httpx", &args, timeout, max_bytes) {
         Ok(output) => {
             let mut findings = Vec::new();
             for line in output.lines() {
@@ -94,16 +130,19 @@ pub fn run_httpx(target: &str, timeout: Duration) -> AdapterOutcome {
                     })
                     .unwrap_or_default();
                 if status > 0 || !tech.is_empty() {
-                    findings.push(Finding::new(
-                        "technology_disclosure",
-                        url,
-                        "info",
-                        truncate(
-                            &format!("status={status} title={} tech={}", title, tech.join(",")),
-                            160,
-                        ),
-                        0.9,
-                    ));
+                    findings.push(
+                        Finding::new(
+                            "technology_disclosure",
+                            url,
+                            "info",
+                            truncate(
+                                &format!("status={status} title={} tech={}", title, tech.join(",")),
+                                160,
+                            ),
+                            0.9,
+                        )
+                        .with_provenance("external-cli/httpx"),
+                    );
                 }
             }
             AdapterOutcome {
@@ -122,7 +161,7 @@ pub fn run_httpx(target: &str, timeout: Duration) -> AdapterOutcome {
 
 /// nuclei (ProjectDiscovery): template checks, JSONL output, hard timeout.
 /// Only ever invoked with fixed safe flags; `--external` opts in at the CLI.
-pub fn run_nuclei(target: &str, timeout: Duration) -> AdapterOutcome {
+pub fn run_nuclei(target: &str, timeout: Duration, max_bytes: usize) -> AdapterOutcome {
     let args = [
         "-u",
         target,
@@ -136,7 +175,7 @@ pub fn run_nuclei(target: &str, timeout: Duration) -> AdapterOutcome {
         "-severity",
         "info,low,medium,high,critical",
     ];
-    match run_with_timeout("nuclei", &args, timeout) {
+    match run_with_timeout("nuclei", &args, timeout, max_bytes) {
         Ok(output) => {
             let mut findings = Vec::new();
             for line in output.lines() {
@@ -160,13 +199,16 @@ pub fn run_nuclei(target: &str, timeout: Duration) -> AdapterOutcome {
                     .pointer("/info/name")
                     .and_then(|v| v.as_str())
                     .unwrap_or(template);
-                findings.push(Finding::new(
-                    &format!("nuclei_{template}"),
-                    matched,
-                    &severity,
-                    truncate(&format!("{name} via {template}"), 160),
-                    0.85,
-                ));
+                findings.push(
+                    Finding::new(
+                        &format!("nuclei_{template}"),
+                        matched,
+                        &severity,
+                        truncate(&format!("{name} via {template}"), 160),
+                        0.85,
+                    )
+                    .with_provenance("external-cli/nuclei"),
+                );
             }
             AdapterOutcome {
                 status: "completed".into(),

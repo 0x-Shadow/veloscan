@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Veloscan — evidence-first web security scanner in Rust</title>
+<meta name="description" content="Fast, planned, evidence-first web security scanning. Deterministic Rust core, persistent memory + graph chains, token-light AI briefs.">
+<style>
+  :root{--bg:#020617;--panel:#0f172a;--line:#1e293b;--text:#e2e8f0;--mut:#94a3b8;--cyan:#22d3ee;--green:#34d399;--rose:#fb7185;--amber:#fbbf24;--violet:#a78bfa}
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;background:var(--bg);color:var(--text);line-height:1.55}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 1.25rem}
+  header{padding:4.5rem 0 2.5rem;text-align:center}
+  .dot{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--cyan);animation:pulse 2s infinite;margin-bottom:1rem}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+  h1{font-size:3.2rem;letter-spacing:-.03em;line-height:1.05}
+  h1 .accent{color:var(--cyan)}
+  .tagline{color:var(--mut);font-size:1.25rem;margin:1rem auto 1.75rem;max-width:720px}
+  .cta{display:inline-block;background:var(--cyan);color:#020617;font-weight:700;text-decoration:none;padding:.85rem 1.6rem;border-radius:.6rem;margin:.25rem}
+  .cta.ghost{background:transparent;color:var(--cyan);border:1.5px solid var(--cyan)}
+  .cta:hover{filter:brightness(1.15)}
+  section{padding:2.2rem 0}
+  h2{font-size:1.7rem;margin-bottom:.4rem}
+  .sub{color:var(--mut);margin-bottom:1.4rem;max-width:760px}
+  .flow{display:flex;flex-wrap:wrap;gap:.6rem;align-items:stretch}
+  .box{flex:1 1 140px;border-radius:.7rem;padding:1rem;text-align:center;border:1.5px solid var(--line);background:rgba(15,23,42,.7)}
+  .box b{display:block;font-size:1.02rem;margin-bottom:.25rem}
+  .box small{color:var(--mut)}
+  .box.green{border-color:var(--green)} .box.rose{border-color:var(--rose)}
+  .box.amber{border-color:var(--amber)} .box.violet{border-color:var(--violet)} .box.cyan{border-color:var(--cyan)}
+  .arr{align-self:center;color:#64748b;font-size:1.4rem;font-weight:700}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1rem}
+  .card{background:rgba(15,23,42,.55);border:1px solid var(--line);border-radius:.75rem;padding:1.25rem}
+  .card h3{margin-bottom:.5rem;font-size:1.05rem}
+  .card p,.card li{color:#cbd5e1;font-size:.95rem}
+  .card ul{list-style:none}.card li{margin:.3rem 0}
+  table{width:100%;border-collapse:collapse;font-size:.95rem}
+  th,td{border:1px solid var(--line);padding:.6rem .8rem;text-align:left}
+  th{background:rgba(34,211,238,.08);color:var(--cyan)}
+  code{background:#0b1220;border:1px solid var(--line);border-radius:.4rem;padding:.15rem .4rem;font-size:.88em;overflow-wrap:anywhere}
+  pre{background:#0b1220;border:1px solid var(--line);border-radius:.75rem;padding:1.1rem;overflow-x:auto;font-size:.9rem;line-height:1.6}
+  footer{border-top:1px solid var(--line);padding:2rem 0 3rem;color:#64748b;text-align:center;font-size:.9rem}
+  a{color:var(--cyan)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="dot"></div>
+    <h1>VELO<span class="accent">SCAN</span></h1>
+    <p class="tagline"><strong>Evidence-first, AI-assisted web security scanning in Rust.</strong><br>
+    Deterministic scanning. Intelligent investigation. Verifiable results.</p>
+    <a class="cta" href="https://github.com/0x-Shadow/veloscan">⭐ View on GitHub</a>
+    <a class="cta ghost" href="#benchmark">See the numbers</a>
+  </header>
+
+  <section>
+    <h2>How it works</h2>
+    <p class="sub">Code does the scanning in seconds. The AI only reads a tiny coded summary (~hundreds of tokens) and picks the next pre-planned step. It can never invent commands.</p>
+    <div class="flow">
+      <div class="box cyan"><b>1 · Scan</b><small>parallel ports + headers, no AI</small></div><div class="arr">→</div>
+      <div class="box violet"><b>2 · Memory</b><small>SQLite findings + graph, forever</small></div><div class="arr">→</div>
+      <div class="box green"><b>3 · Chains</b><small>weaknesses connected into risk paths</small></div><div class="arr">→</div>
+      <div class="box amber"><b>4 · Brief + pick</b><small>242-token summary → next planned step</small></div><div class="arr">→</div>
+      <div class="box rose"><b>5 · Workers</b><small>parallel jobs, proof saved</small></div><div class="arr">→</div>
+      <div class="box cyan"><b>6 · Conclusion</b><small>chains + evidence + fix order</small></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Why it’s different</h2>
+    <div class="grid">
+      <div class="card"><h3>⚡ Seconds, not hours</h3><p>Pre-planned deterministic checks run in parallel with short timeouts. Measured lab scans finish in ~4–5s end-to-end (see benchmark below), even on a 4 GB machine with 10 workers.</p></div>
+      <div class="card"><h3>🧠 Memory + graph</h3><p>Every finding, chain, and dead end is persisted. Typed edges separate observed facts from hypotheses — a guessy long path never outranks a short evidence-backed one.</p></div>
+      <div class="card"><h3>🤖 AI with a menu, not a shell</h3><p>OpenAI-compatible, Ollama (local Qwen/Hermes), or Anthropic. The model sees only the compact brief and may only pick catalogue step IDs. Rust validates and enforces. Rules pick instantly if the model is down.</p></div>
+      <div class="card"><h3>🔒 Safe by construction</h3><p>Authorisation gate, central scope policy, catalogue-only execution, Docker lab workers on an internal network with CPU/RAM limits. Passive/read-only steps by default.</p></div>
+      <div class="card"><h3>🧩 Planned-step library</h3><p>Human-built steps with source, licence, timeout, and output caps. Builtin Rust checks plus optional pinned httpx/nuclei adapters (<code>--external</code>).</p></div>
+      <div class="card"><h3>📏 Benchmarked, not claimed</h3><p>A reproducible lab suite (<code>scripts/benchmark.py</code>) measures p50/p95 latency, false positives on clean fixtures, and brief token cost on every release.</p></div>
+    </div>
+  </section>
+
+  <section id="benchmark">
+    <h2>Benchmark (measured, local lab)</h2>
+    <p class="sub">5 runs per fixture, 10 workers, debug binary on a local lab server. <code>/bad</code> = missing headers + version banner + weak cookie. <code>/good</code> = hardened fixture that must produce zero risk findings.</p>
+    <table>
+      <tr><th>Fixture</th><th>p50</th><th>p95</th><th>Risk findings/run</th><th>LLM brief tokens</th></tr>
+      <tr><td>/bad (vulnerable)</td><td>4.41s</td><td>4.61s</td><td>6 detected</td><td>443</td></tr>
+      <tr><td>/good (hardened)</td><td>4.21s</td><td>4.22s</td><td>0 (clean)</td><td>82</td></tr>
+    </table>
+    <p class="sub" style="margin-top:.8rem">Raw results: <code>bench/results.json</code> in the repo. Reproduce: <code>python scripts/benchmark.py --runs 5</code></p>
+  </section>
+
+  <section>
+    <h2>Quick start</h2>
+    <pre>cargo build --release
+
+# local lab target (terminal 1)
+python -m http.server 8000
+
+# scan it (terminal 2) — authorised/lab targets only
+./target/release/veloscan scan http://127.0.0.1:8000 \
+  --i-am-authorised --workers 10 --rounds 3
+
+# with a local LLM picker (Ollama + Qwen)
+./target/release/veloscan scan http://127.0.0.1:8000 \
+  --i-am-authorised --llm-provider ollama --llm-model qwen2.5:7b</pre>
+  </section>
+
+  <section>
+    <h2>Status</h2>
+    <div class="grid">
+      <div class="card"><h3>✅ v0.3.0 done</h3><ul><li>• Persistent memory + graph</li><li>• Runtime step catalogue + manifests</li><li>• Typed edges + bounded pathfinding</li><li>• Central scope policy + job lifecycle</li><li>• Multi-provider LLM pickers</li><li>• Benchmark suite + Docker lab</li></ul></div>
+      <div class="card"><h3>⏳ Next</h3><ul><li>• Approval gate for non-safe steps</li><li>• Quiet mode (rate limits, stop-on-429)</li><li>• Visual graph dashboard</li><li>• Full lab regression suite (Juice Shop/DVWA)</li></ul></div>
+    </div>
+  </section>
+
+  <footer>
+    Veloscan · MIT · Built in Rust · Authorised lab/owner targets only<br>
+    <a href="https://github.com/0x-Shadow/veloscan">github.com/0x-Shadow/veloscan</a>
+  </footer>
+</div>
+</body>
+</html>

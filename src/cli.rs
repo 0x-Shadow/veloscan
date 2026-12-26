@@ -54,16 +54,31 @@ pub struct ScanArgs {
     #[arg(long)]
     pub external: bool,
 
-    /// LLM picker endpoint (OpenAI-compatible chat completions URL, e.g.
-    /// http://127.0.0.1:11434/v1/chat/completions for local Ollama/Qwen).
-    /// Unset = deterministic rule picker. The LLM only ever sees the
-    /// compact brief (a few hundred tokens) and may only pick step IDs.
+    /// Planned-step catalogue TOML (falls back to the embedded mirror).
+    #[arg(long, default_value = "steps/catalog.toml")]
+    pub catalog: PathBuf,
+
+    /// LLM picker provider: openai | ollama | anthropic.
+    /// Unset = deterministic rule picker (or inferred from the endpoint).
+    #[arg(long)]
+    pub llm_provider: Option<String>,
+
+    /// LLM endpoint URL override. Examples:
+    ///   Ollama local:        http://127.0.0.1:11434/api/chat
+    ///   OpenAI-compatible:   https://api.openai.com/v1/chat/completions
+    ///   Anthropic:           https://api.anthropic.com/v1/messages
+    /// The LLM only ever sees the compact brief and may only pick step IDs.
     #[arg(long)]
     pub llm_endpoint: Option<String>,
 
-    /// Model name sent to the LLM endpoint.
-    #[arg(long, default_value = "qwen2.5:7b")]
+    /// Model name for the LLM endpoint (per-provider default if unset).
+    #[arg(long, default_value = "")]
     pub llm_model: String,
+
+    /// Name of the ENVIRONMENT VARIABLE holding the provider API key
+    /// (never pass keys as argv). Defaults: OPENAI_API_KEY / ANTHROPIC_API_KEY.
+    #[arg(long)]
+    pub llm_api_key_env: Option<String>,
 
     /// Print machine-readable JSON instead of the human summary.
     #[arg(long)]

@@ -19,6 +19,7 @@ aliases: [Veloscan Home]
 5. [[05-Speed-and-Rust]] — γιατί Rust, γιατί γρήγορα
 6. [[06-Make-a-step]] — πώς φτιάχνεις ένα νέο βήμα
 7. [[07-Memory-Graph-Docker]] — μνήμη, γράφος, Docker, μικρό σημείωμα AI
+8. [[08-Evidence-Graph-Jobs]] — απόδειξη v2, δουλειές, σκορ, benchmark
 
 ## Το διάγραμμα
 

@@ -9,18 +9,20 @@ pretty UI last. Each phase ships something demoable on its own.
 - **S2 ✅ (core)** HTTPS via rustls (headers evaluated, no redirects);
   parallelism via bounded scoped threads. Still open: Tokio async I/O,
   per-host deadline accounting, `elapsed_ms` p50 tracking in benchmarks
-- **S3** Runtime catalogue: parse `steps/catalog.toml`, validate every row
-  (unique IDs, known kinds, risk level), fail loud on bad rows
-- **S4** Scope: explicit multi-host allow-list; every step re-checks its
-  target against scope before running; scope violations are findings
+- **S3 ✅** Runtime catalogue: `steps/catalog.toml` parsed + validated
+  (unique IDs, kinds, risk, contract/step versions, timeout/output caps,
+  optional binary SHA-256 pin); embedded mirror as fallback
+- **S4 🔨 (core done)** Central `ScopePolicy` from operator target origins;
+  HTTP/TCP/adapters/runner all validate; redirects never followed.
+  Still open: DNS-resolution pinning at dial time
 
 ## Phase C — Chains (the product brain)
 
 - **C1 ✅** Two hand rules (hardening gaps, session-cookie path)
-- **C2 🔨 (storage done, search open)** Finding graph persisted in memory
-  (nodes/edges per scan, `src/memory/`); pathfinding that ranks chains by
-  severity × confidence still to build; top-3 chains only, each with a
-  one-sentence conclusion
+- **C2 ✅ (core)** Typed graph persisted in memory; bounded DFS pathfinding
+  (depth ≤5, no cycles) ranking by impact × decayed confidence with
+  length penalty; top-3 evidence-linked chains merged into conclusions.
+  Still open: tuning weights against the L1 corpus
 
 ## Phase R — Runner (planned steps actually execute)
 
@@ -33,10 +35,12 @@ pretty UI last. Each phase ships something demoable on its own.
 
 ## Phase A — AI picker (still menu-only)
 
-- **A1 ✅** `LlmPicker` behind `NextStepPicker`: sends only the compact
+- **A1 ✅** `LlmPicker` behind `NextStepPicker` for three provider shapes
+  (OpenAI-compatible, Ollama local, Anthropic): sends only the compact
   brief (hard token cap), accepts back step IDs validated against the
-  catalogue; any failure falls back to `RulePicker`. Per-step settings
-  from the model are a later, separately-validated addition
+  catalogue, keys via environment variables only; any failure falls back
+  to `RulePicker`. Per-step settings from the model are a later,
+  separately-validated addition
 - **A2** Conclusion writer: explains finished chains in plain English.
   Read-only — it cannot create findings or steps
 - **A3 (optional, later)** Local-model profiles (Ollama) for privacy mode
@@ -56,8 +60,10 @@ pretty UI last. Each phase ships something demoable on its own.
 
 ## Phase L — Lab benchmark (proof it is getting stronger)
 
-- **L1** Scripted local targets (Juice Shop / DVWA / plain python server):
-  record bugs found, false alarms, seconds, and (A1+) tokens per release
+- **L1 ✅ (v1)** `scripts/lab_server.py` good/bad fixtures +
+  `scripts/benchmark.py`: p50/p95, strict false-positive gate, brief
+  tokens, RSS where available; runs in CI on every push, results uploaded
+  as a CI artifact. Still open: Juice Shop/DVWA fixtures, Windows RSS
 - **L2** Regression gate: a release that scores worse on the lab does not ship
 
 ## Definition of “instant”

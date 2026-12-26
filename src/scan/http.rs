@@ -2,6 +2,7 @@
 //! (rustls). Redirects are never followed — a redirect is itself a signal,
 //! and following it could leave the authorised scope.
 
+use crate::scope::ScopePolicy;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
@@ -17,7 +18,10 @@ pub struct HttpInfo {
 /// Fetch `GET /` headers. HTTP goes through std TCP (no client overhead);
 /// HTTPS goes through a rustls-backed reqwest client built per call —
 /// called rarely (once per step), so the tiny setup cost is irrelevant.
-pub fn fetch_headers(target: &Url, timeout: Duration) -> Option<HttpInfo> {
+pub fn fetch_headers(target: &Url, timeout: Duration, scope: &ScopePolicy) -> Option<HttpInfo> {
+    if !scope.allows_url(target) {
+        return None;
+    }
     if target.scheme() == "https" {
         return fetch_headers_https(target, timeout);
     }
@@ -31,8 +35,17 @@ pub fn fetch_headers(target: &Url, timeout: Duration) -> Option<HttpInfo> {
     stream.set_read_timeout(Some(timeout)).ok()?;
     stream.set_write_timeout(Some(timeout)).ok()?;
 
+    let path = if target.path().is_empty() {
+        "/"
+    } else {
+        target.path()
+    };
+    let path_and_query = match target.query() {
+        Some(q) => format!("{path}?{q}"),
+        None => path.to_string(),
+    };
     let request = format!(
-        "GET / HTTP/1.1\r\nHost: {host}\r\nUser-Agent: Veloscan/0.1 (authorised lab scan)\r\nConnection: close\r\n\r\n"
+        "GET {path_and_query} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: Veloscan/0.3 (authorised lab scan)\r\nConnection: close\r\n\r\n"
     );
     stream.write_all(request.as_bytes()).ok()?;
 

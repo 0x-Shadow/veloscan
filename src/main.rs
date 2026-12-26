@@ -1,16 +1,20 @@
-//! Veloscan entry point: validate scope → orchestrator → report.
+//! Veloscan entry point: validate scope → load catalogue → pick picker →
+//! orchestrator (parallel planner loop) → report.
 //!
-//! The orchestrator owns the planner loop (parallel scan → memory →
-//! chains → compact brief → picker → parallel step workers → conclusion).
-//! This file only parses flags, enforces authorisation, and prints.
+//! The orchestrator owns execution. This file only parses flags, enforces
+//! authorisation, builds the central ScopePolicy from the operator's
+//! target list, and constructs the picker (rules, or an LLM provider that
+//! may only choose catalogue step IDs from the compact brief).
 
 use clap::Parser;
 use std::time::Duration;
-use veloscan::ai::{LlmPicker, Picker, RulePicker};
+use veloscan::ai::{LlmPicker, LlmProvider, Picker, RulePicker};
 use veloscan::cli::{Cli, Commands};
 use veloscan::config::ScanConfig;
 use veloscan::orchestrator;
 use veloscan::report;
+use veloscan::scope::ScopePolicy;
+use veloscan::steps;
 
 fn main() {
     let cli = Cli::parse();
@@ -32,17 +36,68 @@ fn main() {
                 eprintln!("--rounds capped at 10 (speed is the product)");
                 std::process::exit(2);
             }
+            let mut urls = Vec::new();
             for target in &args.targets {
-                if url::Url::parse(target).is_err() {
-                    eprintln!("invalid target URL `{target}`");
-                    std::process::exit(2);
+                match url::Url::parse(target) {
+                    Ok(u) => urls.push(u),
+                    Err(_) => {
+                        eprintln!("invalid target URL `{target}`");
+                        std::process::exit(2);
+                    }
                 }
             }
+            // Central scope: exactly the operator-listed origins.
+            let scope = ScopePolicy::from_urls(&urls);
+            let catalogue = steps::load_catalog(&args.catalog);
 
-            let picker = match &args.llm_endpoint {
-                Some(endpoint) => Picker::Llm(LlmPicker::new(endpoint, &args.llm_model)),
-                None => Picker::Rule(RulePicker),
+            let wants_llm = args.llm_endpoint.is_some()
+                || args.llm_provider.is_some()
+                || !args.llm_model.is_empty()
+                || args.llm_api_key_env.is_some();
+            let picker = if wants_llm {
+                let provider = match &args.llm_provider {
+                    Some(name) => {
+                        match LlmProvider::parse(name) {
+                            Some(p) => p,
+                            None => {
+                                eprintln!("unknown --llm-provider `{name}` (use openai | ollama | anthropic)");
+                                std::process::exit(2);
+                            }
+                        }
+                    }
+                    None => match &args.llm_endpoint {
+                        Some(endpoint) => LlmProvider::infer(endpoint),
+                        None => LlmProvider::OllamaChat,
+                    },
+                };
+                let key_env = args
+                    .llm_api_key_env
+                    .clone()
+                    .or_else(|| provider.default_key_env().map(|s| s.to_string()));
+                let api_key = key_env.and_then(|name| match std::env::var(&name) {
+                    Ok(v) if !v.is_empty() => Some(v),
+                    _ => {
+                        eprintln!("[veloscan] warning: env var {name} is unset/empty; provider may reject calls (rule picker will fall back)");
+                        None
+                    }
+                });
+                Picker::Llm(LlmPicker::new(
+                    provider,
+                    args.llm_endpoint.as_deref(),
+                    if args.llm_model.is_empty() {
+                        None
+                    } else {
+                        Some(args.llm_model.as_str())
+                    },
+                    api_key,
+                    catalogue.clone(),
+                ))
+            } else {
+                Picker::Rule(RulePicker {
+                    catalogue: catalogue.clone(),
+                })
             };
+
             let cfg = ScanConfig {
                 timeout: Duration::from_secs(args.timeout),
                 workers: args.workers,
@@ -51,7 +106,14 @@ fn main() {
                 ..ScanConfig::default()
             };
 
-            let reports = orchestrator::run_targets(&args.targets, &cfg, &picker, &args.memory);
+            let reports = orchestrator::run_targets(
+                &args.targets,
+                &cfg,
+                &picker,
+                &args.memory,
+                &catalogue,
+                &scope,
+            );
 
             let json_text = if reports.len() == 1 {
                 report::render_json(&reports[0])

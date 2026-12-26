@@ -19,5 +19,15 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Tests
         run: cargo test
+      - name: Build (debug binary for benchmark)
+        run: cargo build
+      - name: Benchmark (lab fixtures, strict)
+        run: python3 scripts/benchmark.py --bin target/debug/veloscan --runs 3 --workers 10
+      - name: Upload benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: bench/results.json
+          if-no-files-found: ignore
       - name: Build release
         run: cargo build --release

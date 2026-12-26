@@ -7,6 +7,19 @@ use std::io;
 use std::net::{IpAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
+/// Scope-gated variant: refuses hosts outside the policy.
+pub fn check_ports_scoped(
+    host: &str,
+    ports: &[u16],
+    timeout: Duration,
+    scope: &crate::scope::ScopePolicy,
+) -> Vec<u16> {
+    if !scope.allows_host(host) {
+        return Vec::new();
+    }
+    check_ports(host, ports, timeout)
+}
+
 /// Resolve `host` and try to connect to every port in parallel.
 /// Returns the sorted list of open ports.
 pub fn check_ports(host: &str, ports: &[u16], timeout: Duration) -> Vec<u16> {

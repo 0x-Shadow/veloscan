@@ -60,6 +60,43 @@ values (assets, endpoints). It never returns shell text, URLs outside
 scope, or code. Unknown IDs are refused by the runner. If the LLM is
 down, the rule picker still works: the scan never depends on AI uptime.
 
+## Scope, jobs, graph (v0.3)
+
+- **Scope (`src/scope.rs`)** — one central policy built from the
+  operator's target origins. HTTP fetch, TCP probes, external adapters
+  and the runner all validate against it; redirects are never followed.
+  Open hardening item: re-checking resolved IPs at dial time.
+- **Jobs vs steps** — a catalogue *step* is a plan; a *job* is one
+  execution of it. Every job records `job_id`, attempt, started/finished,
+  status, output digest and error code in memory (`step_runs`).
+- **Typed graph (`src/graph/`)** — edges carry `status`
+  (observed/inferred/hypothesis/validated), their own confidence
+  (separate from finding confidence), and an evidence fingerprint.
+  Pathfinding is bounded DFS (depth ≤5, no cycles) over SQLite adjacency;
+  path confidence = product of edge confidences × status penalties
+  (inferred ×0.85, hypothesis ×0.55) × length penalty; top-3 become
+  labelled hypothesis chains. Weights are initial estimates to tune
+  against the benchmark corpus — never presented as proven.
+- **Runtime catalogue (S3)** — `steps/catalog.toml` parsed and validated
+  at startup (unique IDs, kinds, risk levels, contract/step versions,
+  timeouts, output caps, optional binary SHA-256 pin). Embedded mirror
+  is the fallback if the file is missing/invalid.
+- **LLM providers (A1)** — one picker, three transports: OpenAI-compatible
+  chat completions (OpenAI, gateways, LM Studio, vLLM), Ollama `/api/chat`
+  (local Qwen/Hermes/Llama), Anthropic `/v1/messages`. Keys come from
+  environment variables only. The model receives only the compact brief
+  and its step IDs are validated against the loaded catalogue; any
+  failure falls back to the deterministic rule picker.
+
+## Benchmark (L1)
+
+`scripts/benchmark.py` drives `scripts/lab_server.py` fixtures
+(`/bad` must be caught, `/good` must stay clean) and records p50/p95
+elapsed, wall time, findings, brief tokens, and peak child RSS where
+the platform exposes it. It runs in CI on every push (3 runs) and its
+results.json is uploaded as a CI artifact; local full runs use 5.
+Current local numbers live in `bench/results.json` and `docs/STATUS.md`.
+
 ## Speed model
 
 - Parallelism everywhere, bounded by `--workers`: port probes, step

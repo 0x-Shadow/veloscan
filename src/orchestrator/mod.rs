@@ -15,11 +15,13 @@ use crate::ai::brief;
 use crate::ai::Picker;
 use crate::chain;
 use crate::config::ScanConfig;
-use crate::memory::MemoryStore;
+use crate::graph;
+use crate::memory::{MemoryStore, StepRunRecord};
 use crate::model::{Finding, ScanReport};
 use crate::runner::{execute_step, StepContext, StepOutcome};
 use crate::scan::{checks, http, tcp};
-use crate::steps;
+use crate::scope::ScopePolicy;
+use crate::steps::{self, PlannedStep};
 use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -37,7 +39,7 @@ fn scan_id_for(target: &Url) -> String {
     format!("{host}-{millis}")
 }
 
-fn initial_scan(target: &Url, cfg: &ScanConfig) -> (Vec<u16>, Vec<Finding>) {
+fn initial_scan(target: &Url, cfg: &ScanConfig, scope: &ScopePolicy) -> (Vec<u16>, Vec<Finding>) {
     let host = target.host_str().unwrap_or_default().to_string();
     let mut ports = cfg.common_ports.clone();
     if let Some(p) = target.port_or_known_default() {
@@ -46,10 +48,10 @@ fn initial_scan(target: &Url, cfg: &ScanConfig) -> (Vec<u16>, Vec<Finding>) {
         }
     }
     ports.sort_unstable();
-    let open_ports = tcp::check_ports(&host, &ports, cfg.timeout);
+    let open_ports = tcp::check_ports_scoped(&host, &ports, cfg.timeout, scope);
     let target_str = target.to_string();
     let mut findings = checks::port_findings(&host, &open_ports);
-    match http::fetch_headers(target, cfg.timeout) {
+    match http::fetch_headers(target, cfg.timeout, scope) {
         Some(info) => findings.extend(checks::evaluate_headers(&target_str, &info)),
         None => {
             if target.scheme() == "https" {
@@ -75,10 +77,15 @@ fn dedup_append(dst: &mut Vec<Finding>, extra: Vec<Finding>, seen: &mut HashSet<
 }
 
 /// Execute picked steps: builtins in parallel chunks, externals one by one.
-fn execute_picked(picked: &[String], target: &Url, cfg: &ScanConfig) -> Vec<StepOutcome> {
-    let catalogue = steps::catalog();
+fn execute_picked(
+    picked: &[String],
+    target: &Url,
+    cfg: &ScanConfig,
+    catalogue: &[PlannedStep],
+    scope: &ScopePolicy,
+) -> Vec<StepOutcome> {
     let (builtin, external): (Vec<&String>, Vec<&String>) = picked.iter().partition(|id| {
-        steps::find_step(&catalogue, id)
+        steps::find_step(catalogue, id)
             .map(|s| s.kind == "builtin")
             .unwrap_or(false)
     });
@@ -86,12 +93,17 @@ fn execute_picked(picked: &[String], target: &Url, cfg: &ScanConfig) -> Vec<Step
     let mut outcomes = Vec::new();
     let workers = cfg.workers.max(1);
     for chunk in builtin.chunks(workers) {
-        std::thread::scope(|scope| {
+        std::thread::scope(|thread_scope| {
             let mut handles = Vec::new();
             for step_id in chunk {
-                let ctx = StepContext { target, cfg };
+                let ctx = StepContext {
+                    target,
+                    cfg,
+                    catalogue,
+                    scope,
+                };
                 let id = (*step_id).clone();
-                handles.push(scope.spawn(move || execute_step(&id, &ctx)));
+                handles.push(thread_scope.spawn(move || execute_step(&id, &ctx)));
             }
             for handle in handles {
                 if let Ok(outcome) = handle.join() {
@@ -102,12 +114,27 @@ fn execute_picked(picked: &[String], target: &Url, cfg: &ScanConfig) -> Vec<Step
     }
     // External processes can each eat hundreds of MB — never parallel-heavy.
     for step_id in external {
-        outcomes.push(execute_step(step_id, &StepContext { target, cfg }));
+        outcomes.push(execute_step(
+            step_id,
+            &StepContext {
+                target,
+                cfg,
+                catalogue,
+                scope,
+            },
+        ));
     }
     outcomes
 }
 
-fn run_one(target_str: &str, cfg: &ScanConfig, picker: &Picker, memory_path: &Path) -> ScanReport {
+fn run_one(
+    target_str: &str,
+    cfg: &ScanConfig,
+    picker: &Picker,
+    memory_path: &Path,
+    catalogue: &[PlannedStep],
+    scope: &ScopePolicy,
+) -> ScanReport {
     let started = Instant::now();
     let target = match Url::parse(target_str) {
         Ok(u) => u,
@@ -134,7 +161,7 @@ fn run_one(target_str: &str, cfg: &ScanConfig, picker: &Picker, memory_path: &Pa
 
     let scan_id = scan_id_for(&target);
     let memory = MemoryStore::open(memory_path).ok();
-    let (open_ports, initial) = initial_scan(&target, cfg);
+    let (open_ports, initial) = initial_scan(&target, cfg, scope);
 
     let mut seen: HashSet<String> = HashSet::new();
     let mut findings: Vec<Finding> = Vec::new();
@@ -156,11 +183,10 @@ fn run_one(target_str: &str, cfg: &ScanConfig, picker: &Picker, memory_path: &Pa
         });
     }
 
-    let catalogue = steps::catalog();
     let mut executed: HashSet<String> = HashSet::new();
-    let menu = steps::menu_ids();
+    let menu = steps::menu_ids(catalogue);
 
-    for _round in 0..cfg.rounds {
+    for round in 0..cfg.rounds {
         let summary = memory.as_ref().map(|s| s.summary()).unwrap_or_default();
         let provisional = ScanReport {
             scan_id: scan_id.clone(),
@@ -179,7 +205,7 @@ fn run_one(target_str: &str, cfg: &ScanConfig, picker: &Picker, memory_path: &Pa
             .into_iter()
             .filter(|id| {
                 !executed.contains(id)
-                    && steps::find_step(&catalogue, id)
+                    && steps::find_step(catalogue, id)
                         .map(|s| s.risk == "safe" && (s.kind != "external-cli" || cfg.external))
                         .unwrap_or(false)
             })
@@ -189,15 +215,32 @@ fn run_one(target_str: &str, cfg: &ScanConfig, picker: &Picker, memory_path: &Pa
             break;
         }
 
-        let outcomes = execute_picked(&picked, &target, cfg);
-        for outcome in outcomes {
+        let outcomes = execute_picked(&picked, &target, cfg, catalogue, scope);
+        for mut outcome in outcomes {
+            outcome.job_id = format!(
+                "{}:{}:r{}:a{}",
+                scan_id,
+                outcome.step_id,
+                round + 1,
+                outcome.attempt
+            );
             eprintln!(
-                "[veloscan] step {} -> {} ({})",
-                outcome.step_id, outcome.status, outcome.detail
+                "[veloscan] job {} {} -> {} ({})",
+                outcome.job_id, outcome.step_id, outcome.status, outcome.detail
             );
             if let Some(store) = &memory {
-                let _ =
-                    store.record_step(&scan_id, &outcome.step_id, &outcome.status, &outcome.detail);
+                let _ = store.record_step_run(&StepRunRecord {
+                    job_id: outcome.job_id.clone(),
+                    scan_id: scan_id.clone(),
+                    step_id: outcome.step_id.clone(),
+                    attempt: outcome.attempt,
+                    status: outcome.status.clone(),
+                    detail: outcome.detail.clone(),
+                    started_ms: outcome.started_ms,
+                    finished_ms: outcome.finished_ms,
+                    output_digest: outcome.output_digest.clone(),
+                    error_code: outcome.error_code.clone(),
+                });
             }
             executed.insert(outcome.step_id.clone());
             dedup_append(&mut findings, outcome.findings, &mut seen);
@@ -218,6 +261,21 @@ fn run_one(target_str: &str, cfg: &ScanConfig, picker: &Picker, memory_path: &Pa
         llm_brief: String::new(),
         llm_brief_tokens: 0,
     };
+    // Graph pathfinding (C2): record what we have, rank evidence-linked
+    // paths asset → finding → chain, merge top-3 as labelled hypotheses.
+    if let Some(store) = &memory {
+        let _ = store.record_report(&report);
+        if let Ok((nodes, edges)) = store.graph_for_scan(&scan_id) {
+            let impacts = store.chain_severities(&scan_id);
+            let paths = graph::rank_paths(&nodes, &edges, &impacts, 5, 3);
+            for graph_chain in graph::paths_to_chains(&paths) {
+                if !report.chains.iter().any(|c| c.title == graph_chain.title) {
+                    let _ = store.record_chain(&scan_id, &graph_chain);
+                    report.chains.push(graph_chain);
+                }
+            }
+        }
+    }
     let final_brief = brief::render_compact_brief(&report, &summary, &menu);
     report.llm_brief_tokens = brief::estimate_tokens(&final_brief);
     report.llm_brief = final_brief;
@@ -245,20 +303,31 @@ pub fn run_targets(
     cfg: &ScanConfig,
     picker: &Picker,
     memory_path: &Path,
+    catalogue: &[PlannedStep],
+    scope: &ScopePolicy,
 ) -> Vec<ScanReport> {
     let mut reports = Vec::new();
     let workers = cfg.workers.max(1);
     for chunk in targets.chunks(workers) {
-        std::thread::scope(|scope| {
+        std::thread::scope(|thread_scope| {
             let mut handles = Vec::new();
             for target in chunk {
                 let picker_clone = picker.clone();
                 let cfg_clone = cfg.clone();
                 let memory_path = memory_path.to_path_buf();
+                let catalogue_clone = catalogue.to_vec();
+                let scope_clone = scope.clone();
                 let target = target.clone();
-                handles.push(
-                    scope.spawn(move || run_one(&target, &cfg_clone, &picker_clone, &memory_path)),
-                );
+                handles.push(thread_scope.spawn(move || {
+                    run_one(
+                        &target,
+                        &cfg_clone,
+                        &picker_clone,
+                        &memory_path,
+                        &catalogue_clone,
+                        &scope_clone,
+                    )
+                }));
             }
             for handle in handles {
                 if let Ok(report) = handle.join() {
